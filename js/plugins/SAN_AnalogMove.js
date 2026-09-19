@@ -995,12 +995,14 @@ Game_CharacterBase.prototype.dirVec = function() {
 // 方向ベクトルの設定
 // Also stores the raw dir8 value for diagonal sprite selection.
 Game_CharacterBase.prototype.setDirVec = function(dirVec) {
+    // Cardinal direction (4-way) used for collision, events, etc.
+    // This also clears _diagonalDir8 (see setDirection hook below), so
+    // it must run BEFORE we store the diagonal value, not after.
+    this.setDirection(CharacterMover.radToDir4(dirVec.dir()));
     if (dirVec.len() > 0) {
-        // Store the full 8-direction value before snapping to 4-dir
+        // Store the full 8-direction value after snapping to 4-dir
         this._diagonalDir8 = CharacterMover.radToDir8(dirVec.dir());
     }
-    // Cardinal direction (4-way) used for collision, events, etc.
-    this.setDirection(CharacterMover.radToDir4(dirVec.dir()));
 };
 
 // フレーム更新
@@ -1084,6 +1086,13 @@ var _Game_CharacterBase_setDirection =
     Game_CharacterBase.prototype.setDirection;
 Game_CharacterBase.prototype.setDirection = function(d) {
     _Game_CharacterBase_setDirection.call(this, d);
+    // A direct setDirection call (move route "Turn Down/Left/Right/Up",
+    // event turning, etc.) specifies a cardinal (4-way) direction. Clear
+    // any stale diagonal flag so the sprite switches to the cardinal
+    // frame instead of continuing to show the old diagonal pose.
+    // setDirVec() re-sets _diagonalDir8 right after calling setDirection,
+    // so analog diagonal movement is unaffected.
+    this._diagonalDir8 = 0;
     if (this.hasMover()) {
         this.refreshMover();
     }

@@ -4091,3 +4091,21 @@ Battle_Hud.prototype.need_refresh_states2 = function() {
 	if (this._battler.need_refresh_bhud_states) {return true};
 	return false;
 };
+//=============================================================================
+// FixSkillCommandCount.js
+//=============================================================================
+(function() {
+    var PASSIVE_STYPE_ID = 2; // <-- set this to your "Passive" skill type ID
+
+    Window_ActorCommand.prototype.addSkillCommands = function() {
+        var skillTypes = this._actor.addedSkillTypes();
+        skillTypes.sort(function(a, b) {
+            return a - b;
+        });
+        skillTypes.forEach(function(stypeId) {
+            if (stypeId === PASSIVE_STYPE_ID) return; // skip Passive
+            var name = $dataSystem.skillTypes[stypeId];
+            this.addCommand(name, 'skill', true, stypeId);
+        }, this);
+    };
+})();
