@@ -56,6 +56,10 @@
  *                  restriction - "requires" is still what actually gates
  *                  whether it can be unlocked.
  *
+ * Gate pictures/glows are drawn inside the bottom info window, just under
+ * its text, so the part of a gate picture that overlaps the description box
+ * stays visible behind the description text.
+ *
  * RAW STAT UPGRADE (no skill learned): leave skillId at 0 and instead set
  * paramId + paramValue on the node. paramId is which stat to raise:
  *   0 = MHP   1 = MMP   2 = ATK   3 = DEF   4 = MAT   5 = MDF   6 = AGI   7 = LUK
@@ -122,10 +126,14 @@ Goy.SkillTree.spPerLevel = 1;
 // Skills list before testing - 1-7 here are just placeholders.
 Goy.SkillTree.data = {
     1: [ // Actor ID 1
-        { id: "a1_root",  skillId: 20, cost: 1, requires: [],           x: 0, y: 0 },
+        { id: "a1_root",  skillId: 20, cost: 1, requires: [],          x: -0.4, y: 0 },
         // Top branch (offense line)
-        { id: "a1_pow1",  skillId: 2, cost: 2, requires: ["a1_root"],  x: 1, y: -1 },
-        { id: "a1_pow2",  skillId: 3, cost: 3, requires: ["a1_pow1"],  x: 2, y: -1 },
+        { id: "a1_pow1",  skillId: 11, cost: 2, requires: ["a1_root"],  x: 0.4, y: -0.9 },
+        { id: "a1_pow1.5",  skillId: 18, cost: 2, requires: ["a1_pow1"],  x: 0.4, y: -1.4 },
+
+        { id: "a1_ATK1", skillId: 0, paramId: 2, paramValue: 2, cost: 2, requires: ["a1_pow1"], name: "Attack up", icon: 34, x: 0.4, y: -0.4},
+        
+        { id: "a1_pow2",  gatedBy: "a1_gate", skillId: 3, cost: 3, requires: ["a1_pow1"],  x: 2, y: -1 },
         // Bottom branch (defense line)
         { id: "a1_def1",  skillId: 6, cost: 2, requires: ["a1_root"],  x: 1, y: 1 },
         { id: "a1_def2",  skillId: 7, cost: 3, requires: ["a1_def1"],  x: 2, y: 1 },
@@ -133,12 +141,11 @@ Goy.SkillTree.data = {
         // requires holding item ID 6 to unlock (the item is consumed on
         // unlock). Nothing past it ("a1_gated1") can be unlocked until this
         // gate itself is unlocked.
-        { id: "a1_gate",  skillId: 0, cost: 0, requires: ["a1_pow2", "a1_def2"], gateItemId: 6, image: "SkillGate", name: "???", x: 2.51, y: 0 },
-        { id: "a1_gate2",  skillId: 0, cost: 0, requires: ["a1_pow2", "a1_def2"], gateItemId: 6, image: "SkillGate", name: "???", x: 4.79, y: 0 },
-        { id: "a1_gate3",  skillId: 0, cost: 0, requires: ["a1_pow2", "a1_def2"], gateItemId: 6, image: "SkillGate", name: "???", x: 7.07, y: 0 },
+        { id: "a1_gate",  skillId: 0, cost: 0, requires: [], gateItemId: 6, image: "SkillGate", name: "???", x: 2.51, y: 0 },
+        { id: "a1_gate2",  skillId: 0, cost: 0, requires: ["a1_gate"], gateItemId: 6, image: "SkillGate", name: "???", x: 4.79, y: 0 },
+        { id: "a1_gate3",  skillId: 0, cost: 0, requires: ["a1_gate2"], gateItemId: 6, image: "SkillGate", name: "???", x: 7.07, y: 0 },
         // Raw stat upgrade example - no skillId, just raises a stat when
         // unlocked (see the paramId/paramValue docs above).
-        { id: "a1_hp1", skillId: 0, paramId: 0, paramValue: 20, cost: 2, requires: ["a1_root"], name: "Vitality Up", icon: 48, x: 0, y: 2 },
     ],
     2: [ // Actor ID 2
         { id: "a2_root",  skillId: 4, cost: 1, requires: [],           x: 0, y: 0 },
@@ -195,6 +202,10 @@ Goy.SkillTree.nodeSize = 64; // width/height of each node's icon box
 // the node box; raise it to make the glow bigger, lower it to shrink it.
 // >>> CHANGE THIS NUMBER TO RESIZE THE GATE HOVER GLOW <<<
 Goy.SkillTree.gateGlowScale = 1.6;
+// Extra vertical shift (in pixels) applied to gate pictures and their hover
+// glow. Positive = lower on screen, negative = higher.
+// >>> CHANGE THIS NUMBER TO MOVE THE GATES UP/DOWN <<<
+Goy.SkillTree.gateOffsetY = 60;
 Goy.SkillTree.infoHeight = 200; // height of the bottom info/description box - bump this up if your descriptions wrap to more lines
 // Note: the vertical origin (node.y = 0) is automatically centered in the
 // tree window, so branches can extend both up (negative y) and down
@@ -480,8 +491,11 @@ Window_SkillTreeNodes.prototype.initialize = function(x, y, w, h) {
     this._nodes = [];
     this._infoWindow = null;
     this._gateSprites = {}; // node.id -> Sprite, for image nodes (drawn as
-                             // real children so they aren't clipped by the
-                             // window's content mask like a blt'd icon would be)
+                             // real sprites, parented to the info window
+                             // under its text, so they aren't clipped by the
+                             // tree window's content mask like a blt'd icon
+                             // would be, and stay visible behind the
+                             // description text)
     this._gateGlowSprites = {}; // node.id -> Sprite, pulsing white circle
                                  // shown over the gate image while hovered
     Window_Selectable.prototype.initialize.call(this, x, y, w, h);
@@ -490,7 +504,29 @@ Window_SkillTreeNodes.prototype.initialize = function(x, y, w, h) {
 
 Window_SkillTreeNodes.prototype.setInfoWindow = function(infoWindow) {
     this._infoWindow = infoWindow;
+    // Rebuild so the gate sprites get re-created inside the info window
+    // (they were first created before it existed, parented to this window).
+    this.refresh();
     this.updateInfoWindow();
+};
+
+// Parents a gate/glow sprite to the info window (just under its text layer)
+// when one is attached, otherwise falls back to this window.
+Window_SkillTreeNodes.prototype.addGateChild = function(sprite) {
+    if (this._infoWindow) {
+        this._infoWindow.addUnderText(sprite);
+    } else {
+        this.addChild(sprite);
+    }
+};
+
+// Converts a position in this window's local space into the local space of
+// whichever window the gate sprites actually live in.
+Window_SkillTreeNodes.prototype.gateParentOffsetX = function() {
+    return this._infoWindow ? this.x - this._infoWindow.x : 0;
+};
+Window_SkillTreeNodes.prototype.gateParentOffsetY = function() {
+    return this._infoWindow ? this.y - this._infoWindow.y : 0;
 };
 
 Window_SkillTreeNodes.prototype.setActor = function(actor) {
@@ -556,17 +592,21 @@ Window_SkillTreeNodes.prototype.refresh = function() {
 };
 
 // Removes any leftover gate-image sprites from a previous refresh/actor
-// (drawItem recreates whichever ones are still needed).
+// (drawItem recreates whichever ones are still needed). Sprites may live in
+// the info window rather than this one, so remove from whatever parent they
+// currently have.
 Window_SkillTreeNodes.prototype.clearGateSprites = function() {
     for (var key in this._gateSprites) {
         if (this._gateSprites.hasOwnProperty(key)) {
-            this.removeChild(this._gateSprites[key]);
+            var s = this._gateSprites[key];
+            if (s.parent) s.parent.removeChild(s);
         }
     }
     this._gateSprites = {};
     for (var gkey in this._gateGlowSprites) {
         if (this._gateGlowSprites.hasOwnProperty(gkey)) {
-            this.removeChild(this._gateGlowSprites[gkey]);
+            var g = this._gateGlowSprites[gkey];
+            if (g.parent) g.parent.removeChild(g);
         }
     }
     this._gateGlowSprites = {};
@@ -631,10 +671,11 @@ Window_SkillTreeNodes.prototype.drawConnectorLine = function(fromRect, toRect, u
     ctx.restore();
 };
 
-// Creates (or reuses) a real child Sprite for a gate/image node's picture,
-// centered on its node slot with anchor 0.5. Using an actual sprite instead
-// of contents.blt() means it renders above the window's content clip mask,
-// so it won't get cut off at the top/bottom of the tree window.
+// Creates (or reuses) a real Sprite for a gate/image node's picture,
+// centered on its node slot with anchor 0.5. It's parented to the info
+// window (just under that window's text layer) when available, so any part
+// of the picture that overlaps the description box stays visible behind the
+// description text instead of being covered by the info window.
 Window_SkillTreeNodes.prototype.gateSprite = function(node, image) {
     var sprite = this._gateSprites[node.id];
     if (!sprite) {
@@ -643,7 +684,7 @@ Window_SkillTreeNodes.prototype.gateSprite = function(node, image) {
         sprite.anchor.x = 0.5;
         sprite.anchor.y = 0.5;
         this._gateSprites[node.id] = sprite;
-        this.addChild(sprite);
+        this.addGateChild(sprite);
     }
     return sprite;
 };
@@ -665,7 +706,7 @@ Window_SkillTreeNodes.prototype.gateGlowSprite = function(node) {
         // >>> TO MAKE IT BIGGER/SMALLER, EDIT THIS ONE NUMBER: <<<
         sprite.scale.x = sprite.scale.y = Goy.SkillTree.gateGlowScale;
         this._gateGlowSprites[node.id] = sprite;
-        this.addChild(sprite);
+        this.addGateChild(sprite);
     }
     return sprite;
 };
@@ -709,15 +750,17 @@ Window_SkillTreeNodes.prototype.drawItem = function(index) {
     this.changePaintOpacity(unlocked);
     var image = Goy.SkillTree.nodeImage(node);
     if (image) {
-        // Rendered as a real child sprite (not blt'd into contents) so it
-        // isn't clipped by the window's content mask, and always drawn at
-        // full opacity regardless of lock state. Disappears once unlocked.
+        // Rendered as a real sprite (not blt'd into contents) so it isn't
+        // clipped by the window's content mask, and always drawn at full
+        // opacity regardless of lock state. Disappears once unlocked.
+        // Its parent is the info window when attached, so the position is
+        // converted from this window's space into the parent's space.
         var sprite = this.gateSprite(node, image);
         var bitmap = sprite.bitmap;
         this.gateGlowSprite(node); // ensure glow sprite exists for hover updates
         if (bitmap.isReady()) {
-            sprite.x = this.padding + rect.x + rect.width / 2;
-            sprite.y = this.padding + rect.y + rect.height / 2;
+            sprite.x = this.padding + rect.x + rect.width / 2 + this.gateParentOffsetX();
+            sprite.y = this.padding + rect.y + rect.height / 2 + this.gateParentOffsetY() + Goy.SkillTree.gateOffsetY;
             sprite.visible = !unlocked;
             sprite.opacity = 255;
         } else {
@@ -794,6 +837,27 @@ Window_SkillTreeInfo.prototype.initialize = function(x, y, w, h) {
     this._actor = null;
     this._node = null;
     this.refresh();
+};
+
+// Lets another window park a sprite inside this one, drawn above this
+// window's background/frame but BELOW its text (contents) layer. Used for
+// gate pictures so they show through behind the description text.
+Window_SkillTreeInfo.prototype.addUnderText = function(sprite) {
+    // Preferred spot: inside the window's skin container, between the
+    // background and the frame/border, so the border draws OVER the gate
+    // picture as well as the text.
+    var container = this._windowSpriteContainer;
+    if (container && this._windowFrameSprite) {
+        var fIdx = container.children.indexOf(this._windowFrameSprite);
+        if (fIdx >= 0) {
+            container.addChildAt(sprite, fIdx);
+            return;
+        }
+    }
+    // Fallback: just under the text layer.
+    var idx = this.children.indexOf(this._windowContentsSprite);
+    if (idx < 0) idx = this.children.length;
+    this.addChildAt(sprite, idx);
 };
 
 Window_SkillTreeInfo.prototype.setData = function(actor, node) {

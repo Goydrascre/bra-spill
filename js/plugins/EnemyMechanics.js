@@ -242,3 +242,87 @@ BattleManager.endTurn = function() {
   };
 
 })();
+//=============================================================================
+// EnemyEvolve.js  (simple version)
+//=============================================================================
+
+/*:
+ * @plugindesc Enemy skill that devours a wounded ally and transforms the user.
+ * @author You
+ *
+ * @help
+ * SKILL SETUP
+ *   Scope:    The User
+ *   Damage:   None
+ *   Animation: None, and leave the skill's Message empty
+ *   Note:     <EvolveInto: 10>        (enemy ID to transform into)
+ *   Effects:  Common Event > your Devour common event
+ *
+ * COMMON EVENT
+ *   Fadeout Screen
+ *   Play SE
+ *   Wait: 100 frames
+ *   Script: EnemyEvolve.run();
+ *   Wait: 30 frames
+ *   Fadein Screen
+ *
+ * The skill is only usable while another enemy is below 70% HP.
+ * EnemyEvolve.run() removes the lowest-HP ally and transforms the user.
+ */
+
+(function() {
+    'use strict';
+
+    var THRESHOLD = 0.7; // an ally must be below this HP rate to be devoured
+    var pending = null;
+
+    function intoId(item) {
+        if (!item || !DataManager.isSkill(item)) return 0;
+        var m = /<EvolveInto:\s*(\d+)\s*>/i.exec(item.note || '');
+        return m ? Number(m[1]) : 0;
+    }
+
+    function findVictim(user) {
+        var best = null;
+        $gameTroop.aliveMembers().forEach(function(e) {
+            if (e === user || e.hpRate() >= THRESHOLD) return;
+            if (!best || e.hpRate() < best.hpRate()) best = e;
+        });
+        return best;
+    }
+
+    // Skill is unusable unless a wounded ally exists.
+    var _canUse = Game_BattlerBase.prototype.canUse;
+    Game_BattlerBase.prototype.canUse = function(item) {
+        if (!_canUse.call(this, item)) return false;
+        if (this.isEnemy() && intoId(item) > 0) return !!findVictim(this);
+        return true;
+    };
+
+    // Remember who used the skill; the common event does the rest.
+    var _apply = Game_Action.prototype.apply;
+    Game_Action.prototype.apply = function(target) {
+        _apply.call(this, target);
+        var user = this.subject();
+        var into = this.isSkill() ? intoId(this.item()) : 0;
+        if (into > 0 && user.isEnemy() && target === user) {
+            pending = { user: user, into: into };
+        }
+    };
+
+    window.EnemyEvolve = {
+        run: function() {
+            if (!pending) return;
+            var user = pending.user;
+            var into = pending.into;
+            pending = null;
+            var victim = findVictim(user);
+            if (!victim) return;
+            victim.hide();
+            user.transform(into);
+            user.setHp(user.mhp);
+            user.requestEffect('whiten');
+            $gameTroop.makeUniqueNames();
+        }
+    };
+})();
